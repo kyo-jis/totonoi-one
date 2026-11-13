@@ -296,14 +296,9 @@
 
 <!-- List -->
 <div class="view active" id="view-list">
-  <div class="cat-filter">
-    <button class="cat-chip active" onclick="filterCat('all',this)">すべて</button>
-    <button class="cat-chip" onclick="filterCat('daily',this)">🏠 日用品</button>
-    <button class="cat-chip" onclick="filterCat('food',this)">🍱 食品</button>
-    <button class="cat-chip" onclick="filterCat('medicine',this)">💊 医薬品</button>
-    <button class="cat-chip" onclick="filterCat('emergency',this)">⚡ 防災</button>
-    <button class="cat-chip" onclick="filterCat('other',this)">📦 その他</button>
-  </div>
+  <!-- カテゴリは自分で増やせるので、中身から組み立てる（renderCatChips）。
+       ⚠️ ここに決め打ちで並べないこと。Expo 版で足したカテゴリが出なくなる -->
+  <div class="cat-filter" id="catFilter"></div>
   <div class="list-section">
     <div id="itemList"></div>
   </div>
@@ -457,13 +452,10 @@
       </div>
       <div class="form-group">
         <label>カテゴリ</label>
-        <select id="fCategory">
-          <option value="daily">🏠 日用品</option>
-          <option value="food">🍱 食品・飲料</option>
-          <option value="medicine">💊 医薬品・衛生</option>
-          <option value="emergency">⚡ 防災備蓄</option>
-          <option value="other">📦 その他</option>
-        </select>
+        <!-- ⚠️ 中身は renderCatSelect が入れる。ここに決め打ちで並べると、
+             Expo 版で足したカテゴリの品物を編集したときに、黙って別の
+             カテゴリへ付け替わる -->
+        <select id="fCategory"></select>
       </div>
     </div>
     <div class="form-row-3">
@@ -519,8 +511,80 @@ function localDateStr(d) {
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
 
-var CAT_LABELS = { all:'すべて', daily:'🏠 日用品', food:'🍱 食品・飲料', medicine:'💊 医薬品・衛生', emergency:'⚡ 防災備蓄', other:'📦 その他' };
-var CAT_NAMES  = { daily:'日用品', food:'食品・飲料', medicine:'医薬品・衛生', emergency:'防災備蓄', other:'その他' };
+// ── カテゴリ ──
+//
+// ⚠️ 固定の表だったのをやめた。Expo 版（totonoi-one-expo の stockly）で
+// 自分でカテゴリを足せるようになり、同じ user_data(app='stockly') を
+// 読んでいるこちらが知らない id を受け取るようになったため。
+// 固定のままだと CAT_LABELS[item.category] が undefined になり、
+// 画面に「undefined」と表示されていた。
+//
+// ⚠️ 既定5つの id は Expo 版と同じでなければならない
+// （daily / food / medicine / emergency / other）。変えると食い違う。
+var DEFAULT_CATS = [
+  { id:'daily',     name:'日用品', emoji:'🧴' },
+  { id:'food',      name:'食品',   emoji:'🍱' },
+  { id:'medicine',  name:'薬',     emoji:'💊' },
+  { id:'emergency', name:'防災',   emoji:'🔦' },
+  { id:'other',     name:'その他', emoji:'🗂️' }
+];
+
+function normalizeCats(raw) {
+  if (!Array.isArray(raw)) return DEFAULT_CATS.slice();
+  var out = [], seen = {};
+  raw.forEach(function(c) {
+    if (!c || typeof c !== 'object') return;
+    var id = typeof c.id === 'string' ? c.id.trim() : '';
+    var name = typeof c.name === 'string' ? c.name.trim() : '';
+    if (!id || !name || seen[id]) return;
+    seen[id] = 1;
+    out.push({ id:id, name:name, emoji: (typeof c.emoji === 'string' && c.emoji.trim()) ? c.emoji.trim() : '🗂️' });
+  });
+  if (!out.length) return DEFAULT_CATS.slice();
+  // ⚠️「その他」は品物の移し先。無ければ足す
+  if (!seen['other']) out.push(DEFAULT_CATS[4]);
+  return out;
+}
+
+var categories = normalizeCats(JSON.parse(localStorage.getItem('stockly_categories') || 'null'));
+
+/** ⚠️ 知らない id でも undefined を返さない。ここが「undefined」表示の元だった */
+function catName(id) {
+  for (var i = 0; i < categories.length; i++) if (categories[i].id === id) return categories[i].name;
+  return id || 'その他';
+}
+function catEmoji(id) {
+  for (var i = 0; i < categories.length; i++) if (categories[i].id === id) return categories[i].emoji;
+  return '🗂️';
+}
+function catLabel(id) {
+  if (id === 'all') return 'すべて';
+  return catEmoji(id) + ' ' + catName(id);
+}
+
+/** フィルタのチップを組み立て直す */
+function renderCatChips() {
+  var el = document.getElementById('catFilter');
+  if (!el) return;
+  var html = '<button class="cat-chip' + (currentCat === 'all' ? ' active' : '')
+    + '" onclick="filterCat(\'all\',this)">すべて</button>';
+  categories.forEach(function(c) {
+    html += '<button class="cat-chip' + (currentCat === c.id ? ' active' : '')
+      + '" onclick="filterCat(\'' + c.id + '\',this)">' + c.emoji + ' ' + escapeHtml(c.name) + '</button>';
+  });
+  el.innerHTML = html;
+}
+
+/** 編集フォームのカテゴリ選択を組み立て直す */
+function renderCatSelect() {
+  var sel = document.getElementById('fCategory');
+  if (!sel) return;
+  var keep = sel.value;
+  sel.innerHTML = categories.map(function(c) {
+    return '<option value="' + c.id + '">' + c.emoji + ' ' + escapeHtml(c.name) + '</option>';
+  }).join('');
+  if (keep) sel.value = keep;
+}
 
 var PRESETS = [
   { cat:'日用品', category:'daily', items:[
@@ -560,6 +624,8 @@ var editId = null;
 var currentCat = 'all';
 
 function init() {
+  renderCatChips();
+  renderCatSelect();
   buildPresets();
   renderList();
   renderAlert();
@@ -627,7 +693,7 @@ function renderList() {
       + '<div class="item-icon">' + (item.icon || '📦') + '</div>'
       + '<div class="item-info">'
         + '<p class="item-name">' + escapeHtml(item.name) + '</p>'
-        + '<div class="item-meta">' + CAT_LABELS[item.category] + ' ' + stockBadge(item) + ' ' + expiryBadge(item) + '</div>'
+        + '<div class="item-meta">' + catLabel(item.category) + ' ' + stockBadge(item) + ' ' + expiryBadge(item) + '</div>'
       + '</div>'
       + '<div class="item-right">'
         + '<div class="quantity-display">' + item.quantity + '<span class="quantity-unit">' + item.unit + '</span></div>'
@@ -844,7 +910,7 @@ function renderShopList() {
         + '<span style="font-size:1.2rem;flex-shrink:0;">' + s.icon + '</span>'
         + '<div style="flex:1;min-width:0;">'
           + '<p style="font-size:.9rem;font-weight:500;">' + s.name + '</p>'
-          + '<p style="font-size:.7rem;color:var(--muted);margin-top:.1rem;">' + CAT_LABELS[s.category] + '</p>'
+          + '<p style="font-size:.7rem;color:var(--muted);margin-top:.1rem;">' + catLabel(s.category) + '</p>'
         + '</div>'
         + '<button onclick="removeShopItem(\'' + s.id + '\')" style="font-size:.75rem;padding:.25rem .45rem;border-radius:7px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);cursor:pointer;font-family:var(--font);">×</button>'
         + '</div>';
@@ -889,16 +955,24 @@ function renderAnalytics() {
     + '<div class="analysis-card"><p class="analysis-card-label">在庫切れ</p><p class="analysis-card-value" style="color:var(--accent2)">' + critical + '件</p><p class="analysis-card-sub">要補充</p></div>'
     + '<div class="analysis-card"><p class="analysis-card-label">残少</p><p class="analysis-card-value" style="color:var(--orange)">' + warning + '件</p><p class="analysis-card-sub">もうすぐ切れる</p></div>';
 
-  var cats = ['daily','food','medicine','emergency','other'];
-  var catIcons = {daily:'🏠',food:'🍱',medicine:'💊',emergency:'⚡',other:'📦'};
-  var counts = cats.map(function(c){ return items.filter(function(i){ return i.category === c; }).length; });
+  // ⚠️ 決め打ちをやめ、保存されているカテゴリを見る。
+  // 知らない id の品物は「その他」に寄せて数える（落とすと、棒を全部
+  // 足しても品物の総数に足りない、という分かりにくい状態になる）
+  var cats = categories.map(function(c){ return c.id; });
+  var known = {};
+  cats.forEach(function(c){ known[c] = 1; });
+  var counts = cats.map(function(c){
+    return items.filter(function(i){
+      return i.category === c || (c === 'other' && !known[i.category]);
+    }).length;
+  });
   var maxCount = Math.max(1, Math.max.apply(null, counts));
   var catHTML = cats.map(function(cat, idx) {
     var count = counts[idx];
     if (!count) return '';
     var pct = Math.round((count / maxCount) * 100);
     return '<div class="cat-row">'
-      + '<div class="cat-row-left"><span>' + catIcons[cat] + '</span><span>' + CAT_NAMES[cat] + '</span></div>'
+      + '<div class="cat-row-left"><span>' + catEmoji(cat) + '</span><span>' + escapeHtml(catName(cat)) + '</span></div>'
       + '<div class="cat-row-right"><span class="cat-row-count">' + count + '件</span>'
         + '<div class="cat-row-bar"><div class="cat-row-bar-fill" style="width:' + pct + '%"></div></div></div>'
       + '</div>';
@@ -937,7 +1011,8 @@ function openModal() {
   document.getElementById('saveBtn').textContent = '追加する';
   document.getElementById('fName').value = '';
   document.getElementById('fIcon').value = '';
-  document.getElementById('fCategory').value = 'daily';
+  renderCatSelect();
+  document.getElementById('fCategory').value = categories[0] ? categories[0].id : 'daily';
   document.getElementById('fQty').value = '';
   document.getElementById('fMinStock').value = '';
   document.getElementById('fUnit').value = '個';
@@ -957,7 +1032,15 @@ function editItem(id) {
   document.getElementById('saveBtn').textContent = '保存する';
   document.getElementById('fName').value = item.name;
   document.getElementById('fIcon').value = item.icon || '';
-  document.getElementById('fCategory').value = item.category || 'daily';
+  renderCatSelect();
+  // ⚠️ 知らない id なら select に無く、代入しても先頭が選ばれてしまう。
+  // その品物のカテゴリを選択肢に足してから入れる（勝手に付け替えない）
+  var sel = document.getElementById('fCategory');
+  var cid = item.category || 'daily';
+  if (cid && !Array.prototype.some.call(sel.options, function(o){ return o.value === cid; })) {
+    sel.insertAdjacentHTML('beforeend', '<option value="' + escapeHtml(cid) + '">' + escapeHtml(catName(cid)) + '</option>');
+  }
+  sel.value = cid;
   document.getElementById('fQty').value = item.quantity;
   document.getElementById('fMinStock').value = item.minStock;
   document.getElementById('fUnit').value = item.unit || '個';
@@ -1136,6 +1219,12 @@ async function syncFromCloud() {
       var cloudTime = new Date(row.updated_at).getTime();
       if (row.key === 'items') { if(cloudTime>=localTime){items=row.data||[];localStorage.setItem('stockly_items',JSON.stringify(items));}else dbSave('items',items); }
       if (row.key === 'shop')  { if(cloudTime>=localTime){shopList=row.data||[];localStorage.setItem('stockly_shop',JSON.stringify(shopList));}else dbSave('shop',shopList); }
+      // ⚠️ Expo 版が書いたカテゴリ。読まないと「undefined」表示に戻る
+      if (row.key === 'categories') {
+        categories = normalizeCats(row.data);
+        localStorage.setItem('stockly_categories', JSON.stringify(categories));
+        renderCatChips(); renderCatSelect();
+      }
     });
     _syncStatus = 'synced';
   } else {

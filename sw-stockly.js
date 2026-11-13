@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stockly-v4';
+const CACHE_NAME = 'stockly-v5';
 const ASSETS = [
   '/stockly',
   '/stockly.html',
