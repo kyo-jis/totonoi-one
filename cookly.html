@@ -241,7 +241,7 @@
 </div>
 
 <div class="free-banner" id="freeBanner">
-  <p class="free-banner-text"><strong id="countText">0/20</strong> 件登録中（無料プラン）</p>
+  <p class="free-banner-text"><strong id="countText">0</strong> 件登録中（無料プラン）</p>
   <a href="index.html" class="upgrade-btn">アップグレード</a>
 </div>
 
@@ -452,9 +452,9 @@ function renderRecipes() {
     if (searchQuery) return r.name.toLowerCase().includes(searchQuery) || (r.memo||'').toLowerCase().includes(searchQuery);
     return true;
   });
+  document.getElementById('countText').textContent = recipes.length;
   if (!list.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">🍳</div><p>' + (searchQuery?'検索結果がありません':'レシピを登録しましょう。<br>＋ボタンで追加できます。') + '</p></div>'; return; }
   el.innerHTML = list.map(renderCard).join('');
-  document.getElementById('countText').textContent = recipes.length + (isPro?'件':'/20');
 }
 
 function renderFav() {
@@ -604,9 +604,10 @@ function saveRecipe() {
   };
   if (editId) { var i=recipes.findIndex(function(x){return x.id===editId;}); recipes[i]=entry; }
   else recipes.unshift(entry);
+  var isNew = !editId;
   persist(); editId=null;
   showToast('✅ 保存しました');
-  if (!editId) confetti({particleCount:50,spread:50,origin:{y:.6},colors:['#bf6c3c','#f5c842','#5ecfa0']});
+  if (isNew) confetti({particleCount:50,spread:50,origin:{y:.6},colors:['#bf6c3c','#f5c842','#5ecfa0']});
   backToList();
 }
 
@@ -771,7 +772,7 @@ function updateProUI(){
   document.body.style.paddingBottom=isPro?'80px':'130px';
   var fb=document.getElementById('freeBanner');if(fb)fb.style.display=isPro?'none':'flex';
   FREE_LIMIT=Infinity;
-  document.getElementById('countText').textContent=recipes.length+(isPro?'件':'/20');
+  document.getElementById('countText').textContent=recipes.length;
   var pl=document.getElementById('planLabel'),pd=document.getElementById('planDesc'),pb=document.getElementById('planBadge');
   if(pl)pl.textContent=isPro?'Proプラン':'無料プラン';
   if(pd)pd.textContent=isPro?'全機能が利用できます':'全機能を無料で利用中';
