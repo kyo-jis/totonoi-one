@@ -700,19 +700,19 @@ function parseRecipeText(text) {
   text = text.replace(/[０-９]/g, function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); }).replace(/．/g,'.').replace(/／/g,'/');
   var lines = text.split(/\r?\n/);
   var result = { name:null, servings:null, ingredients:[], steps:[], notes:[], nutrition:null };
-  var nutri = {}, nutriAny = false, fallbackName = null;
+  var nutri = {}, nutriAny = false, fallbackName = null, bracketName = null;
   var section = 'none';
   for (var i = 0; i < lines.length; i++) {
-    var line = lines[i].replace(/^[\s　・●○◎▪▫☆★‣▶►■□◆◇▲▼◾◽\-*]+/, '').replace(/\s+$/, '');
+    var line = lines[i].replace(/^(?:[\s　・●○◎▪▫☆★‣▶►■□◆◇▲▼◾◽\-*\u2B50\u2714\u2705\uFE0E\uFE0F\u200D]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDD00-\uDFFF])+/, '').replace(/\s+$/, '');
     if (!line) continue;
-    if (/^[─━―ー\-=＝_＿~〜・.。,、\s]{3,}$/.test(line)) continue;
+    if (/^[─━―ー一\-=＝_＿~〜・.。,、\s]{3,}$/.test(line)) continue;
     if (/https?:\/\//.test(line)) continue;
     // 動画のタイムスタンプ（0:00 イントロ）は読まない
     if (/^\d{1,2}:\d{2}(?::\d{2})?(?:\s|$)/.test(line)) continue;
     if (/^[#＃]/.test(line)) continue;
     if (!/[ぁ-んァ-ヶ一-龠a-zA-Z0-9]/.test(line)) continue;
     if (result.servings == null) {
-      var sv = line.match(/(\d+(?:\.\d+)?)\s*(?:人分|人前|食分)/);
+      var sv = line.match(/(\d+(?:\.\d+)?)(?:\s*[〜~～\-]\s*\d+(?:\.\d+)?)?\s*(?:人分|人前|食分)/);
       if (sv) result.servings = Math.round(parseFloat(sv[1]));
     }
     var isNutriLine = /PFC/i.test(line);
@@ -724,6 +724,8 @@ function parseRecipeText(text) {
     if (/材料/.test(line) && line.length <= 20 && section !== 'ingredients') { section = 'ingredients'; continue; }
     if (/栄養価|栄養成分/.test(line) && line.length <= 25) { section = 'nutrition'; continue; }
     if (/^【?(作り方|作りかた|手順|調理手順)】?/.test(line) && line.length <= 15) { section = 'steps'; continue; }
+    // 「作り方」の見出しが無く、材料のすぐあとに ①② で手順が始まる投稿（Instagram に多い）
+    if (section === 'ingredients' && result.ingredients.length && /^(?:[①-⑳]|STEP\s*\d)/i.test(line)) section = 'steps';
     if (section === 'ingredients') {
       if (result.ingredients.length >= 40) continue;
       // 材料のあとに続く「【ポイント】」「【タイムスタンプ】」などで材料を終える
@@ -745,7 +747,7 @@ function parseRecipeText(text) {
     }
     if (section === 'steps') {
       if (result.steps.length >= 30) continue;
-      var st = line.replace(/^(?:\d+[.．)）:：]|STEP\s*\d+[:：]?|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮])\s*/i, '').trim();
+      var st = line.replace(/^(?:\d+[.．)）:：]|STEP\s*\d+[:：]?|[①-⑳])\s*/i, '').trim();
       if (st) result.steps.push(st);
       continue;
     }
@@ -753,9 +755,11 @@ function parseRecipeText(text) {
       if (result.name == null && !/\d/.test(line) && line.length <= 30) result.name = line;
       continue;
     }
-    if (fallbackName == null && i < 8 && !/\d/.test(line) && line.length <= 30 && !/レシピ|今回|本日|チャンネル|登録|概要|紹介/.test(line)) fallbackName = line;
+    // 『甘辛鶏たま』のように括弧だけの短い行は料理名の有力候補（Instagram に多い）
+    if (bracketName == null && /^[『「][^』」]{2,25}[』」]$/.test(line) && !/レシピ|保存版|今回|本日/.test(line)) bracketName = line.slice(1, -1);
+    if (fallbackName == null && i < 8 && !/\d/.test(line) && line.length <= 30 && !/レシピ|今回|本日|チャンネル|登録|概要|紹介|こんにちは|こんばんは|おはよう|ありがとう|いいね|保存|フォロー/.test(line)) fallbackName = line;
   }
-  if (result.name == null) result.name = fallbackName;
+  if (result.name == null) result.name = bracketName != null ? bracketName : fallbackName;
   if (nutriAny) {
     result.nutrition = {};
     NUTRI_FIELDS.forEach(function(f){ result.nutrition[f[1]] = nutri[f[1]] != null ? nutri[f[1]] : null; });
