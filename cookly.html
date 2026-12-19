@@ -644,6 +644,10 @@ function runPasteParse() {
   var t = document.getElementById('pasteText').value;
   if (!t.trim()) { showToast('テキストを貼り付けてください'); return; }
   var p = parseRecipeText(t);
+  // YouTube の URL があって材料が読めないときは、概要欄を取りに行く
+  var um = t.match(/https?:\/\/[^\s<>"']+/);
+  var vid = um ? youTubeId(um[0]) : '';
+  if (vid && !p.ingredients.length) { importFromYouTube(vid); return; }
   if (!p.ingredients.length && !p.steps.length && !p.name && !p.nutrition) { showToast('⚠️ レシピ情報を読み取れませんでした'); return; }
   applyParsedRecipe(p);
   document.getElementById('pasteModal').classList.remove('show');
@@ -652,6 +656,34 @@ function runPasteParse() {
   if (p.steps.length) parts.push('手順'+p.steps.length+'件');
   if (p.nutrition) parts.push('栄養価');
   showToast('✅ 読み取りました（' + (parts.join('・')||'料理名') + '）確認して保存してください');
+}
+
+/* YouTube の動画 ID。YouTube でなければ空 */
+function youTubeId(url) {
+  var m = String(url).match(/^https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1] : '';
+}
+/* 動画の題と概要欄を /api/recipe-source（YouTube Data API）から取って入力する。
+   動画のページを読みに行くことはしない（YouTube の規約） */
+function importFromYouTube(vid) {
+  var btn = document.getElementById('pasteRunBtn');
+  var url = 'https://www.youtube.com/watch?v=' + vid;
+  btn.disabled = true; btn.textContent = '概要欄を取得中…';
+  fetch('/api/recipe-source?url=' + encodeURIComponent(url))
+    .then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function(j){
+      var p = parseRecipeText(j.description || '');
+      var title = String(j.title || '').replace(/(?:\s*[#＃]\S+)+\s*$/, '').trim();
+      if (title) p.name = title;
+      applyParsedRecipe(p);
+      document.getElementById('fURL').value = url;
+      document.getElementById('pasteModal').classList.remove('show');
+      showToast(p.ingredients.length
+        ? '✅ 概要欄から読み取りました（材料' + p.ingredients.length + '件' + (p.steps.length ? '・手順' + p.steps.length + '件' : '') + '）確認して保存してください'
+        : '概要欄に材料が見つかりませんでした。料理名と URL だけ入れました');
+    })
+    .catch(function(){ showToast('⚠️ 概要欄を取得できませんでした。概要欄の文章をコピーして貼り付けてください'); })
+    .then(function(){ btn.disabled = false; btn.textContent = '解析して入力'; });
 }
 
 function parseRecipeText(text) {
@@ -670,7 +702,7 @@ function parseRecipeText(text) {
   var nutri = {}, nutriAny = false, fallbackName = null;
   var section = 'none';
   for (var i = 0; i < lines.length; i++) {
-    var line = lines[i].replace(/^[\s　・●○◎▪▫☆★‣▶►\-*]+/, '').replace(/\s+$/, '');
+    var line = lines[i].replace(/^[\s　・●○◎▪▫☆★‣▶►■□◆◇▲▼◾◽\-*]+/, '').replace(/\s+$/, '');
     if (!line) continue;
     if (/^[─━―ー\-=＝_＿~〜・.。,、\s]{3,}$/.test(line)) continue;
     if (/https?:\/\//.test(line)) continue;
@@ -949,9 +981,9 @@ function confirmBack(go){document.getElementById('backConfirm').classList.remove
   <div class="modal">
     <div class="modal-handle"></div>
     <p style="text-align:center;font-size:1rem;font-weight:500;margin-bottom:.5rem;">テキストから自動入力</p>
-    <p style="font-size:.75rem;color:var(--muted);margin-bottom:.75rem;line-height:1.5;">YouTube概要欄などのレシピテキストを貼り付けてください。料理名・材料・人数・栄養価を読み取ります。</p>
+    <p style="font-size:.75rem;color:var(--muted);margin-bottom:.75rem;line-height:1.5;">YouTube の動画 URL だけでも OK（概要欄を自動で取得します）。Instagram などはレシピの文章を貼り付けてください。料理名・材料・人数・栄養価を読み取ります。</p>
     <textarea id="pasteText" rows="10" placeholder="ここに貼り付け..." style="font-size:.85rem;"></textarea>
-    <button class="btn-primary" onclick="runPasteParse()">解析して入力</button>
+    <button class="btn-primary" id="pasteRunBtn" onclick="runPasteParse()">解析して入力</button>
     <button class="btn-cancel" onclick="document.getElementById('pasteModal').classList.remove('show')">キャンセル</button>
   </div>
 </div>
