@@ -65,7 +65,10 @@
     .recipe-card.fav { border-color:rgba(232,113,138,.4); }
     @keyframes slideIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
     .recipe-top { display:flex; align-items:center; gap:.9rem; }
-    .recipe-icon { width:52px; height:52px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:1.6rem; flex-shrink:0; background:var(--surface2); }
+    .recipe-icon { width:52px; height:52px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:1.6rem; flex-shrink:0; background:var(--surface2); position:relative; overflow:hidden; }
+    /* 画像があればアイコンの上に重ねる。読めなければ img を外してアイコンに戻す */
+    .recipe-icon img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+    .detail-image { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:16px; margin-bottom:.75rem; display:block; background:var(--surface2); }
     .recipe-info { flex:1; min-width:0; }
     .recipe-name { font-size:.95rem; font-weight:500; }
     .recipe-meta { font-size:.72rem; color:var(--muted); margin-top:.2rem; display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
@@ -276,6 +279,7 @@
 <div class="view" id="view-detail">
   <div class="detail-wrap">
     <button class="btn-back" onclick="backToList()">← 一覧に戻る</button>
+    <img class="detail-image" id="detailImage" alt="" hidden onerror="this.hidden=true">
     <div class="detail-header">
       <div class="detail-icon" id="detailIcon"></div>
       <div>
@@ -405,6 +409,10 @@ var recipes = JSON.parse(localStorage.getItem('cookly_recipes') || '[]');
 var currentCat = 'all';
 var searchQuery = '';
 var editId = null;
+/* 編集中のレシピの画像 URL。フォームに欄は無いが、保存で消さないように持っておく。
+   YouTube の取り込みではサムネイルを入れる（アプリの共有で入った画像もここで引き継ぐ） */
+var formImage = '';
+function isImageUrl(u) { return typeof u === 'string' && /^https:\/\//.test(u); }
 var currentViewId = null;
 var _detailRecipe = null, _detailServings = 2;
 var _cookSteps = [], _cookIdx = 0, _wakeLock = null, _cookTimerInt = null, _cookTimerLeft = 0;
@@ -424,7 +432,9 @@ function onSearch() { searchQuery = document.getElementById('searchInput').value
 function renderCard(r) {
   return '<div class="recipe-card' + (r.fav?' fav':'') + '" onclick="openDetail(\'' + r.id + '\')">'
     + '<div class="recipe-top">'
-      + '<div class="recipe-icon">' + (r.icon||CAT_ICONS[r.category]||'🍽') + '</div>'
+      + '<div class="recipe-icon">' + (r.icon||CAT_ICONS[r.category]||'🍽')
+        + (isImageUrl(r.image) ? '<img src="' + escapeHtml(r.image) + '" alt="" loading="lazy" onerror="this.remove()">' : '')
+      + '</div>'
       + '<div class="recipe-info"><p class="recipe-name">' + escapeHtml(r.name) + '</p>'
         + '<div class="recipe-meta"><span class="cat-badge">' + CAT_LABELS[r.category] + '</span>'
           + (r.ingredients&&r.ingredients.length?'材料'+r.ingredients.length+'品':'')
@@ -476,6 +486,8 @@ function openDetail(id) {
   currentViewId = id;
   _detailRecipe = r; _detailServings = r.servings || 2;
   document.getElementById('detailIcon').textContent = r.icon||CAT_ICONS[r.category]||'🍽';
+  var dImg = document.getElementById('detailImage');
+  if (isImageUrl(r.image)) { dImg.src = r.image; dImg.hidden = false; } else { dImg.removeAttribute('src'); dImg.hidden = true; }
   document.getElementById('detailTitle').textContent = r.name;
   var chips = '';
   chips += '<span class="detail-chip">' + CAT_LABELS[r.category] + '</span>';
@@ -522,6 +534,7 @@ function openEditor() {
   document.getElementById('fServings').value = '2';
   document.getElementById('fMemo').value = '';
   document.getElementById('fURL').value = '';
+  formImage = '';
   setNutritionForm(null);
   document.getElementById('ingredientInputs').innerHTML = '';
   document.getElementById('stepInputs').innerHTML = '';
@@ -543,6 +556,7 @@ function editRecipe(id) {
   document.getElementById('fServings').value = r.servings||2;
   document.getElementById('fMemo').value = r.memo||'';
   document.getElementById('fURL').value = r.url||'';
+  formImage = r.image || '';
   setNutritionForm(r.nutrition);
   document.getElementById('ingredientInputs').innerHTML = '';
   (r.ingredients||[]).forEach(function(ing){ addIngredientRow(ing.name, ing.amount); });
@@ -597,6 +611,7 @@ function saveRecipe() {
     ingredients:ingredients, steps:steps,
     memo:document.getElementById('fMemo').value.trim(),
     url:document.getElementById('fURL').value.trim(),
+    image: formImage,
     nutrition:getNutritionForm(),
     fav: editId ? (recipes.find(function(x){return x.id===editId;})||{}).fav||false : false,
     cookCount: editId ? (recipes.find(function(x){return x.id===editId;})||{}).cookCount||0 : 0,
@@ -647,7 +662,7 @@ function runPasteParse() {
   // YouTube の URL があって材料が読めないときは、概要欄を取りに行く
   var um = t.match(/https?:\/\/[^\s<>"']+/);
   var vid = um ? youTubeId(um[0]) : '';
-  if (vid && !p.ingredients.length) { importFromYouTube(vid); return; }
+  if (vid && !p.ingredients.length) { importFromYouTube(vid, /\/shorts\//.test(um[0])); return; }
   if (!p.ingredients.length && !p.steps.length && !p.name && !p.nutrition) { showToast('⚠️ レシピ情報を読み取れませんでした'); return; }
   applyParsedRecipe(p);
   document.getElementById('pasteModal').classList.remove('show');
@@ -665,9 +680,10 @@ function youTubeId(url) {
 }
 /* 動画の題と概要欄を /api/recipe-source（YouTube Data API）から取って入力する。
    動画のページを読みに行くことはしない（YouTube の規約） */
-function importFromYouTube(vid) {
+function importFromYouTube(vid, isShort) {
   var btn = document.getElementById('pasteRunBtn');
-  var url = 'https://www.youtube.com/watch?v=' + vid;
+  // ショートはショートの形のまま残す（watch?v= だと YouTube アプリで別の動画が流れることがあった）
+  var url = isShort ? 'https://www.youtube.com/shorts/' + vid : 'https://www.youtube.com/watch?v=' + vid;
   btn.disabled = true; btn.textContent = '概要欄を取得中…';
   fetch('/api/recipe-source?url=' + encodeURIComponent(url))
     .then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); })
@@ -678,6 +694,7 @@ function importFromYouTube(vid) {
       if (title) p.name = title;
       applyParsedRecipe(p);
       document.getElementById('fURL').value = url;
+      formImage = 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
       document.getElementById('pasteModal').classList.remove('show');
       showToast(p.ingredients.length
         ? '✅ 概要欄から読み取りました（材料' + p.ingredients.length + '件' + (p.steps.length ? '・手順' + p.steps.length + '件' : '') + '）確認して保存してください'
